@@ -501,7 +501,7 @@ const SETTINGS = {
 
 const SHAPES = ["bauble","bell","star","heart","snowflake","gift","pinecone","envelope"];
 const SHAPE_COLOURS = { bauble:"#B5485A", bell:"#D9A441", star:"#D9A441", heart:"#E07A8A",
-  snowflake:"#F3E6CF", gift:"#2F6B4F", pinecone:"#7A5236", envelope:"#F3E6CF" };
+  snowflake:"#F3E6CF", gift:"#8E4FC0", pinecone:"#7A5236", envelope:"#F3E6CF" };
 const ORN_SCALE = 1.25;   // size of the ornaments on the tree
 const BULB_COLOURS = ["#FFD98A","#FFB35C","#FF9E8A","#FFF1C9","#FFC56B"];
 
@@ -672,8 +672,8 @@ function markOpened(o) {
 
 function hintText() {
   const t = todayISO(), u = S.ui, os = S.c.ornaments;
+  if (allOpened()) return S.starSeen ? u.done : u.allOpen;     // preview too, so it shows the same ending
   if (S.preview) return u.ready;
-  if (allOpened()) return S.starSeen ? u.done : u.allOpen;
   if (os.some(o => isUnlocked(o) && !isOpened(o))) return S.c.unlock.mode === "daily" && t < S.c.unlock.date ? u.readyDaily : u.ready;
   const next = os.filter(o => !isUnlocked(o)).map(opensOn).sort()[0];
   if (!next) return u.ready;
@@ -912,7 +912,41 @@ async function startScene() {
   const shade = (hex, k) => "#" + new T.Color(hex).multiplyScalar(k).getHexString();
 
   /* --- the room: rug and pot (these stay still) --- */
-  const rug = new T.Mesh(new T.CylinderGeometry(1.95, 1.99, 0.05, 72), felt("#CDB894", 12, 12));
+  // the rug: Nordic folk appliqué on cream felt (drawn from above; the pot covers the middle)
+  function folkRug() {
+    const N = 1024, c = document.createElement("canvas"); c.width = c.height = N;
+    const g = c.getContext("2d"), C = N / 2, R = N / 2, TAU = Math.PI * 2;
+    const RED = "#C8414B", GREEN = "#3F8A5C", BLUE = "#4D7FC1", GOLD = "#E9A93B", CREAM = "#F7EFDE";
+    const ring = (r0, r1, col) => { g.beginPath(); g.arc(C, C, r1 * R, 0, TAU); g.moveTo(C + r0 * R, C); g.arc(C, C, r0 * R, TAU, 0, true); g.fillStyle = col; g.fill(); };
+    const dash = (r, col, w, d) => { g.save(); g.strokeStyle = col; g.lineWidth = w; g.setLineDash(d); g.lineCap = "round"; g.beginPath(); g.arc(C, C, r * R, 0, TAU); g.stroke(); g.restore(); };
+    const at = (r, a, fn) => { g.save(); g.translate(C + Math.cos(a) * r * R, C + Math.sin(a) * r * R); g.rotate(a + Math.PI / 2); fn(); g.restore(); };
+    const sew = (s) => { g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 3; g.setLineDash([7, 6]); g.stroke(); g.setLineDash([]); };
+    const motifs = [
+      s => { g.fillStyle = RED; g.beginPath(); g.moveTo(0, s * .55); g.bezierCurveTo(-s * 1.1, -s * .2, -s * .5, -s * .95, 0, -s * .4);
+             g.bezierCurveTo(s * .5, -s * .95, s * 1.1, -s * .2, 0, s * .55); g.fill(); sew(); },                               // heart
+      s => { g.fillStyle = GREEN; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * .72, s * .55); g.lineTo(-s * .72, s * .55); g.closePath(); g.fill(); sew();
+             g.fillStyle = "#7A5236"; g.fillRect(-s * .12, s * .55, s * .24, s * .32); },                                      // little tree
+      s => { g.strokeStyle = BLUE; g.lineWidth = s * .17; g.lineCap = "round";
+             for (let i = 0; i < 3; i++) { g.save(); g.rotate(i * Math.PI / 3); g.beginPath(); g.moveTo(0, -s); g.lineTo(0, s);
+               for (const y of [-1, 1]) { g.moveTo(-s * .32, y * s * .72); g.lineTo(0, y * s * .46); g.lineTo(s * .32, y * s * .72); } g.stroke(); g.restore(); } }, // snowflake
+      s => { g.fillStyle = GOLD; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? s * .42 : s; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+             g.closePath(); g.fill(); sew(); }                                                                                    // star
+    ];
+    const COLS = [RED, GREEN, BLUE, GOLD];
+    ring(0, 1, CREAM);
+    ring(0.885, 1, RED); dash(0.942, CREAM, 6, [16, 13]);          // red border with a cream running stitch
+    dash(0.845, GREEN, 6, [16, 13]);
+    for (let i = 0; i < 16; i++) at(0.69, i / 16 * Math.PI * 2, () => motifs[i % 4](42));
+    for (let i = 0; i < 32; i++) at(0.535, (i + 0.5) / 32 * Math.PI * 2, () => { g.fillStyle = COLS[i % 4]; g.beginPath(); g.arc(0, 0, 9, 0, TAU); g.fill(); });
+    // felt grain over everything
+    g.globalCompositeOperation = "multiply"; g.globalAlpha = 0.9;
+    for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) g.drawImage(feltCanvas, x * N / 4, y * N / 4, N / 4, N / 4);
+    const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+    const top = new T.MeshStandardMaterial({ map: tex, bumpMap: feltTex(12, 12, true), bumpScale: 0.55, roughness: 1, metalness: 0 });
+    const side = felt(RED, 24, 1);
+    return [side, top, side];                                        // cylinder parts: side, top, bottom
+  }
+  const rug = new T.Mesh(new T.CylinderGeometry(1.95, 1.99, 0.05, 96), folkRug());
   rug.position.y = 0.025; scene.add(rug);
   {
     const g = []; const n = 120;
@@ -922,7 +956,7 @@ async function startScene() {
       const t = new T.BoxGeometry(0.11, 0.012, 0.012); t.rotateY(a + Math.PI / 2);
       t.translate(Math.sin(a) * 1.95, 0.056, Math.cos(a) * 1.95); g.push(t);
     }
-    scene.add(new T.Mesh(merge(g), felt("#B5485A")));
+    scene.add(new T.Mesh(merge(g), felt("#F7EFDE")));      // cream blanket stitch on the red border
   }
   // soft shadow under the pot
   const shadowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
@@ -936,26 +970,43 @@ async function startScene() {
   pot.children[0].position.y = 0.35;
   const potRim = new T.Mesh(new T.TorusGeometry(0.625, 0.055, 10, 48), felt("#D9A441", 8, 1)); potRim.rotation.x = Math.PI / 2; potRim.position.y = 0.64; pot.add(potRim);
   const soil = new T.Mesh(new T.CircleGeometry(0.6, 32), felt("#3B2A20")); soil.rotation.x = -Math.PI / 2; soil.position.y = 0.648; pot.add(soil);
-  { // the friend's name, stitched on the pot
+  { // the friend's name, embroidered on the pot in gold thread that shines
+    // canvas 1024 × 300 covers the label band; the top TOP px sit under the rim's overhang, so no letters go there
     const c = document.createElement("canvas"); c.width = 1024; c.height = 300; const g = c.getContext("2d");
-    const name = S.c.friend;
-    // shrink until the whole name, tall letters included, fits above the stitched line
-    let size = 200, m;
+    const name = S.c.friend, TOP = 46, BOX = 196;
+    // shrink until the whole name, tall letters and accents included, fits between the rim and the stitched line
+    let size = 190, m;
     const fit = () => { g.font = `700 ${size}px "Dancing Script", cursive`; m = g.measureText(name);
-      return m.width <= 880 && (m.actualBoundingBoxAscent || size * 0.8) + (m.actualBoundingBoxDescent || size * 0.25) <= 214; };
+      return m.width <= 880 && (m.actualBoundingBoxAscent || size * 0.8) + (m.actualBoundingBoxDescent || size * 0.25) <= BOX; };
     while (!fit() && size > 50) size -= 6;
     const asc = m.actualBoundingBoxAscent || size * 0.8, desc = m.actualBoundingBoxDescent || size * 0.25;
+    const base = TOP + (BOX - asc - desc) / 2 + asc;
     g.textAlign = "center"; g.textBaseline = "alphabetic";
-    g.fillStyle = "#F3E6CF"; g.fillText(name, 512, 14 + (230 - asc - desc) / 2 + asc);
-    g.strokeStyle = "#F3E6CF"; g.lineWidth = 7; g.setLineDash([22, 16]); g.lineCap = "round";
+    const gold = g.createLinearGradient(0, base - asc, 0, base + desc);
+    gold.addColorStop(0, "#FFE7A3"); gold.addColorStop(0.55, "#E9B95A"); gold.addColorStop(1, "#C98F32");
+    g.fillStyle = gold; g.fillText(name, 512, base);
+    g.strokeStyle = "#E9B95A"; g.lineWidth = 7; g.setLineDash([22, 16]); g.lineCap = "round";
     const w = Math.min(880, g.measureText(name).width + 60);
     g.beginPath(); g.moveTo(512 - w / 2, 262); g.quadraticCurveTo(512, 280, 512 + w / 2, 262); g.stroke();
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
-    const arc = 1.9;   // radians of the pot the name covers
-    const lab = new T.Mesh(new T.CylinderGeometry(0.6 * 0.995 + 0.006 - 0.0, 0.526 + 0.006, 0.46, 32, 1, true, -arc / 2, arc),
-      new T.MeshStandardMaterial({ map: tex, transparent: true, roughness: 1, depthWrite: false }));
-    lab.position.y = 0.37; pot.add(lab);
+    const arc = 1.9, H = 0.46, Y = 0.36, RT = 0.6 * 0.995 + 0.006, RB = 0.526 + 0.006;   // band: angle, height, centre, radii
+    const lab = new T.Mesh(new T.CylinderGeometry(RT, RB, H, 32, 1, true, -arc / 2, arc),
+      new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new T.Color("#FFC860"), emissiveIntensity: 0.3,
+        transparent: true, roughness: 0.55, metalness: 0.25, depthWrite: false }));
+    lab.position.y = Y; pot.add(lab);
     G.nameMat = lab.material;
+    // little twinkles that come and go on the letters
+    const px = g.getImageData(0, 0, 1024, 250).data, spots = [];
+    for (let tries = 0, seed = 11; spots.length < 9 && tries < 4000; tries++) {
+      seed = (seed * 16807) % 2147483647; const x = seed % 1024; seed = (seed * 16807) % 2147483647; const y = seed % 250;
+      if (px[(y * 1024 + x) * 4 + 3] > 200 && spots.every(([a, b]) => Math.hypot(a - x, b - y) > 90)) spots.push([x, y]);
+    }
+    const sparkMat = new T.SpriteMaterial({ map: sparkleTexture(), color: 0xfff1c8, blending: T.AdditiveBlending, transparent: true, depthWrite: false });
+    G.nameSparks = spots.map(([x, y], i) => {
+      const yl = H / 2 - (y / 300) * H, r = RB + (RT - RB) * (yl + H / 2) / H + 0.012, th = -arc / 2 + (x / 1024) * arc;
+      const sp = new T.Sprite(sparkMat.clone()); sp.position.set(Math.sin(th) * r, Y + yl, Math.cos(th) * r); sp.scale.setScalar(0.001);
+      pot.add(sp); return { sp, phase: i * 1.37, speed: 0.55 + (i % 3) * 0.17 };
+    });
   }
 
   /* --- the tree (this turns) --- */
@@ -1033,22 +1084,65 @@ async function startScene() {
     G.bulbs = { n, core, halo, base, phase, speed, litAt: new Float32Array(n).fill(Infinity), dim: new T.Color("#3a2a1c") };
   }
 
-  /* --- the star (stays facing you) --- */
+  /* --- the star: a stuffed felt star, domed on both faces, turning slowly --- */
+  // pillowStar: the outline is shrunk towards the centre in rings; each ring is raised by a
+  // rounded profile, so the edge is a soft seam and the middle is plump
+  function pillowStar(outer, inner, depth, rings = 12, per = 14) {
+    const out = [];
+    for (let i = 0; i < 10; i++) {
+      const a0 = Math.PI / 2 + i * Math.PI / 5, a1 = a0 + Math.PI / 5, r0 = i % 2 ? inner : outer, r1 = i % 2 ? outer : inner;
+      const x0 = Math.cos(a0) * r0, y0 = Math.sin(a0) * r0, x1 = Math.cos(a1) * r1, y1 = Math.sin(a1) * r1;
+      for (let k = 0; k < per; k++) out.push([x0 + (x1 - x0) * k / per, y0 + (y1 - y0) * k / per]);
+    }
+    const M = out.length, pos = [], uv = [], idx = [];
+    const lift = s => Math.sqrt(s * (2 - s));            // 0 at the seam, 1 in the middle
+    for (const side of [1, -1]) {
+      const base = pos.length / 3;
+      for (let j = 0; j < rings; j++) {
+        const s = j / rings, k = 1 - s, z = side * depth * lift(s);
+        for (const [x, y] of out) { pos.push(x * k, y * k, z); uv.push(x * k, y * k); }
+      }
+      const c = base + rings * M; pos.push(0, 0, side * depth); uv.push(0, 0);
+      for (let j = 0; j < rings; j++) for (let i = 0; i < M; i++) {
+        const a = base + j * M + i, b = base + j * M + (i + 1) % M;
+        if (j === rings - 1) { side > 0 ? idx.push(a, b, c) : idx.push(b, a, c); continue; }
+        const d = a + M, e = b + M;
+        side > 0 ? idx.push(a, b, e, a, e, d) : idx.push(b, a, e, a, d, e);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return { geo: g, lift };
+  }
   {
-    const sh = new T.Shape();
-    for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.13 : 0.3; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-    const g = new T.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2 }); g.translate(0, 0, -0.03);
+    const R = 0.3, r = 0.13, D = 0.085;
+    const { geo, lift } = pillowStar(R, r, D);
     const mat = felt("#D9A441", 3, 3, { emissive: new T.Color("#FFC860"), emissiveIntensity: 0 });
-    const star = new T.Group(); star.position.set(0, 3.97, 0); scene.add(star);
-    star.add(new T.Mesh(g, mat));
-    const sp = inset(sh.getSpacedPoints(70), 0.04);
-    star.add(new T.Mesh(merge([...stitchGeos(sp, 0.06), ...stitchGeos(sp, -0.06)]), felt("#F3E6CF")));
-    const stick = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, 0.3, 8), felt("#D9A441")); stick.position.y = -0.32; star.add(stick);
+    const star = new T.Group(); star.position.set(0, 3.97, 0); scene.add(star);   // bobs and wobbles, faces you
+    const spin = new T.Group(); star.add(spin);                                       // turns
+    spin.add(new T.Mesh(geo, mat));
+    // running stitch on each face, a little in from the seam
+    const S_IN = 0.2, sh = new T.Shape();
+    for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, rr = (i % 2 ? r : R) * (1 - S_IN); i ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    const sp = sh.getSpacedPoints(64), zs = D * lift(S_IN) + 0.004;
+    spin.add(new T.Mesh(merge([...stitchGeos(sp, zs), ...stitchGeos(sp, -zs)]), felt("#F3E6CF")));
+    // white lines along the five ridges, both faces: they show when the star shines and keep its shape readable
+    const ridgeMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    const ridges = [];
+    for (const side of [1, -1]) for (let i = 0; i < 5; i++) {
+      const a = Math.PI / 2 + i * 2 * Math.PI / 5, pts = [];
+      for (let j = 0; j <= 12; j++) { const s = j / 12, k = 1 - s * 0.97; pts.push(new T.Vector3(Math.cos(a) * R * k * 0.96, Math.sin(a) * R * k * 0.96, side * (D * lift(s * 0.97) + 0.004))); }
+      ridges.push(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 24, 0.0055, 5, false));
+    }
+    spin.add(new T.Mesh(merge(ridges), ridgeMat));
+    const stick = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, 0.3, 10), mat); stick.position.y = -0.32; star.add(stick);   // same yellow felt, glows with it
     const glow = new T.Sprite(new T.SpriteMaterial({ map: radialTexture(), color: 0xffc56b, blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    glow.scale.set(2.4, 2.4, 1); glow.position.z = -0.1; star.add(glow);
+    glow.scale.set(2.4, 2.4, 1); glow.position.z = -0.12; star.add(glow);
     const rays = new T.Sprite(new T.SpriteMaterial({ map: raysTexture(), color: 0xffe2a8, blending: T.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    rays.scale.set(2.2, 2.2, 1); rays.position.z = -0.12; star.add(rays);
-    G.star = { group: star, mat, glow, rays, wob: 0, wobV: 0, litAt: Infinity };
+    rays.scale.set(2.2, 2.2, 1); rays.position.z = -0.14; star.add(rays);
+    G.star = { group: star, spin, mat, ridgeMat, glow, rays, wob: 0, wobV: 0, litAt: Infinity };
   }
 
   /* --- ornaments --- */
@@ -1218,6 +1312,14 @@ function radialTexture() {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   return (_radial = new T.CanvasTexture(c));
 }
+function sparkleTexture() {   // a soft four-pointed twinkle
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.2, "rgba(255,255,255,.5)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "rgba(255,255,255,.95)"; g.beginPath();
+  g.moveTo(32, 0); g.quadraticCurveTo(35, 29, 64, 32); g.quadraticCurveTo(35, 35, 32, 64); g.quadraticCurveTo(29, 35, 0, 32); g.quadraticCurveTo(29, 29, 32, 0); g.fill();
+  return new T.CanvasTexture(c);
+}
 function raysTexture() {
   const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
   g.translate(128, 128);
@@ -1342,13 +1444,22 @@ function frame(now) {
   const frac = litSum / B.n;
   G.inner.intensity = (0.5 + 3.2 * frac) * ent;
 
+  // the name on the pot: a warm glow that grows as the tree lights up, with twinkles coming and going
+  G.nameMat.emissiveIntensity = (0.55 + 0.5 * frac + (S.reduced ? 0 : 0.12 * Math.sin(t * 1.4))) * ent;
+  for (const k of G.nameSparks) {
+    const w = S.reduced ? 0.35 : Math.max(0, Math.sin(t * k.speed + k.phase)) ** 4;   // short flashes
+    k.sp.scale.setScalar(0.001 + w * 0.13); k.sp.material.opacity = w * ent;
+  }
+
   // star
   const st = G.star, sl = Math.max(0, Math.min(1, (t - st.litAt) / 1.6));
-  st.mat.emissiveIntensity = 0.06 + sl * 1.1;
+  st.mat.emissiveIntensity = 0.06 + sl * 0.75;
+  st.ridgeMat.opacity = sl * 0.9;
   st.glow.material.opacity = sl * (S.reduced ? 0.7 : 0.62 + 0.12 * Math.sin(t * 1.3));
   st.rays.material.opacity = sl * 0.55; if (!S.reduced) st.rays.material.rotation = t * 0.08;
   st.wobV += (-40 * st.wob - 4 * st.wobV) * dt; st.wob += st.wobV * dt;
-  st.group.rotation.set(0, S.reduced ? 0 : Math.sin(t * 0.6) * 0.18, st.wob);
+  st.group.rotation.set(0, 0, st.wob);
+  st.spin.rotation.y = G.yaw;                             // turns with the tree, at the same speed
   if (!S.reduced) st.group.position.y = 3.97 + Math.sin(t * 1.1) * 0.012;
 
   // snow
@@ -1620,7 +1731,7 @@ function afterClose() {
   if (which === null) return;
   Snd.close();
   if (which === "star") {
-    if (!S.starSeen && !S.preview) { S.starSeen = true; saveProgress(); }
+    if (!S.starSeen) { S.starSeen = true; saveProgress(); }      // remembered in preview too; saved only when saving is on
   } else if (G) {
     const on = G.orns[which];
     flyBack(on);
@@ -1838,7 +1949,8 @@ document.addEventListener("visibilitychange", () => {
 matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", e => { S.reduced = e.matches; });
 
 // for testing only: read-only view of the state
-window.__tree = { state: () => ({ opened: [...S.opened], starSeen: S.starSeen, preview: S.preview, save: S.save, flat: S.flat, today: todayISO(), cardFor: S.cardFor, yaw: G && G.yaw, hint: $("hint").textContent }) };
+window.__tree = { state: () => ({ opened: [...S.opened], starSeen: S.starSeen, preview: S.preview, save: S.save, flat: S.flat, today: todayISO(), cardFor: S.cardFor, yaw: G && G.yaw, hint: $("hint").textContent,
+  starTurn: G && G.star.spin.rotation.y, starRidges: G && G.star.ridgeMat.opacity, nameGlow: G && G.nameMat.emissiveIntensity, nameSparks: G ? G.nameSparks.length : 0 }) };
 
 start();
 </script>
